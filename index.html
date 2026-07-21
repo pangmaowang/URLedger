@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>URLedger — your ledger is the URL</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #030605; --panel: #070b0a; --panel-raised: #0a100e;
+    --fg: #e9eee9; --muted: #869089; --line: #303935; --line-soft: #18201d;
+    --green: #69ff4d; --cyan: #28baf1; --amber: #ffc13d; --red: #ff6c5c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--fg); background: #000;
+    font: 14px/1.55 var(--mono); -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .24;
+    background-image: radial-gradient(#233029 1px, transparent 1px); background-size: 18px 18px;
+  }
+  .app {
+    position: relative; max-width: 1540px; min-height: 100vh; margin: 0 auto;
+    background: rgba(3,6,5,.96); border-inline: 1px solid var(--line);
+  }
+  .topbar {
+    min-height: 84px; padding: 14px 20px; border-bottom: 1px solid var(--line);
+    display: grid; grid-template-columns: auto minmax(220px, .7fr) minmax(420px, 1.5fr);
+    align-items: center; gap: 28px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 1.75rem; font-weight: 800; letter-spacing: -.06em; white-space: nowrap; }
+  .brand-mark { width: 10px; height: 10px; background: var(--green); box-shadow: 8px 8px 0 #2c6526; }
+  .headline { margin: 0; color: #cfd5cf; font-size: .95rem; white-space: nowrap; }
+  .payload {
+    min-width: 0; min-height: 48px; padding: 0 14px; display: flex; align-items: center; gap: 20px;
+    border: 1px solid var(--line); background: var(--panel); box-shadow: inset 0 0 0 1px #090d0b;
+  }
+  .payload .pitch { min-width: 0; flex: 1; overflow: hidden; color: var(--fg); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+  .payload .local { color: var(--green); font-size: .78rem; white-space: nowrap; }
+  .payload .local::before { content: "■"; margin-right: 8px; }
+  #payloadSize { color: #c8cec9; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .workspace { padding: 14px; display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(390px, 1fr); gap: 14px; align-items: start; }
+  .entry-column { min-width: 0; display: grid; gap: 14px; }
+  .panel { min-width: 0; border: 1px solid var(--line); background: rgba(7,11,10,.96); }
+  .panel-head {
+    height: 54px; padding: 0 12px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 12px; background: linear-gradient(180deg, #0b100e, #070b0a);
+  }
+  .step { display: flex; align-items: center; gap: 12px; }
+  .step .n { color: var(--green); font-size: 1.15rem; font-weight: 800; }
+  .step h2 { margin: 0; font-size: 1.05rem; letter-spacing: -.02em; }
+  .panel-status { margin-left: auto; color: var(--green); font-size: .78rem; white-space: nowrap; }
+  .panel-status::after { content: "■"; margin-left: 9px; }
+  .panel-body { padding: 18px 14px 20px; }
+  .people-panel .panel-body { min-height: 164px; }
+  .settle-panel { position: sticky; top: 14px; }
+
+  input, select, button {
+    min-height: 42px; border: 1px solid var(--line); border-radius: 2px; padding: .55rem .75rem;
+    font: inherit; color: var(--fg); background: #090d0c; outline: none;
+    transition: border-color .12s, color .12s, background .12s;
+  }
+  input::placeholder { color: #68716b; }
+  input:focus, select:focus { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(40,186,241,.14); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--cyan); color: var(--cyan); }
+  button.primary {
+    border-color: var(--cyan); color: var(--cyan); background: rgba(40,186,241,.04); font-weight: 700;
+  }
+  button.primary:hover { color: #001015; background: var(--cyan); }
+  button.ghost { color: #c1c8c2; background: transparent; }
+  button:disabled { opacity: .4; pointer-events: none; }
+  button svg { width: 17px; height: 17px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 1.8; }
+  .icon-text { display: inline-flex; align-items: center; justify-content: center; gap: 9px; }
+
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+  .chips { display: flex; gap: .45rem; flex-wrap: wrap; }
+  .chip {
+    min-height: 42px; display: inline-flex; align-items: center; gap: .65rem;
+    background: #090d0c; border: 1px solid var(--line); border-radius: 2px; padding: .35rem .55rem .35rem .8rem;
+  }
+  .chip button { min-height: 0; border: none; background: none; padding: 0 .25rem; color: var(--muted); font-size: 1rem; line-height: 1; }
+  .chip button:hover { color: var(--red); }
+
+  label.pick {
+    border: 1px solid var(--line); border-radius: 2px; padding: .3rem .7rem;
+    cursor: pointer; user-select: none; transition: all .12s; background: #090d0c;
+  }
+  label.pick:hover { border-color: var(--muted); }
+  label.pick:has(input:checked) { border-color: var(--green); color: var(--green); background: rgba(105,255,77,.04); }
+  label.pick input { display: none; }
+
+  .empty { color: var(--muted); font-size: .92rem; }
+  #memberChips { margin-top: 14px; }
+  #expenseForm { padding: 14px; border: 1px dashed var(--line); background: #050807; }
+  #participantPicks { margin: .75rem 0; }
+  #expenseList { overflow-x: auto; }
+
+  table { width: 100%; min-width: 560px; border-collapse: collapse; margin-top: 16px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; padding: .55rem .7rem; border-bottom: 1px solid var(--green); }
+  td { padding: .8rem .7rem; border-bottom: 1px solid var(--line-soft); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .who { color: var(--muted); font-size: .86rem; }
+  .del { min-height: 28px; border-color: #5a4722; background: #120f08; color: var(--amber); padding: .1rem .5rem; }
+  .del:hover { color: var(--red); }
+
+  .settle-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .section-label { font-weight: 700; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+  .seg button { min-height: 34px; border: none; border-left: 1px solid var(--line); border-radius: 0; padding: .35rem .65rem; background: transparent; color: var(--muted); font-size: .76rem; }
+  .seg button:first-child { border-left: none; }
+  .seg button.on { background: rgba(40,186,241,.12); color: var(--cyan); }
+
+  .balances { display: grid; gap: 0; margin-bottom: 22px; border-top: 1px solid var(--line-soft); }
+  .bal {
+    display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line-soft);
+    padding: .75rem .35rem; font-variant-numeric: tabular-nums;
+  }
+  .bal b { font-weight: 600; }
+  .bal.pos { color: var(--cyan); }
+  .bal.neg { color: var(--red); }
+
+  .transfer {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(70px, 1.4fr) minmax(0, 1fr) 6.5rem;
+    align-items: center; gap: .65rem; padding: 1rem; margin-top: .7rem;
+    background: #070b0a; border: 1px solid var(--line); font-size: .92rem;
+  }
+  .transfer:hover { border-color: var(--cyan); }
+  .transfer > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .transfer .arrow {
+    position: relative; height: 0; margin: 0 .35rem;
+    overflow: visible; border-top: 2px dashed var(--cyan); color: transparent; font-size: 0;
+  }
+  .transfer .arrow::before {
+    content: ""; position: absolute; top: -2px; right: 0; width: 12px; height: 2px;
+    background: var(--cyan);
+  }
+  .transfer .arrow::after {
+    content: ""; position: absolute; top: -1px; right: 0; width: 7px; height: 7px;
+    border-top: 2px solid var(--cyan); border-right: 2px solid var(--cyan);
+    transform: translateY(-50%) rotate(45deg); transform-origin: center;
+  }
+  .transfer .amt {
+    color: var(--cyan); font-weight: 800; text-align: right; font-variant-numeric: tabular-nums;
+  }
+  .allclear {
+    margin-top: .6rem; padding: 1rem; border: 1px dashed var(--green); text-align: center; color: var(--green);
+  }
+  #flow { margin-top: 10px; border: 1px dashed var(--line); background-image: radial-gradient(#203029 1px, transparent 1px); background-size: 14px 14px; }
+  #flow svg { width: 100%; height: auto; display: block; }
+  #flow .edge { fill: none; stroke: var(--cyan); opacity: .65; }
+  #flow .edge:hover { opacity: 1; }
+  #flow text { font: 700 13px var(--mono); fill: var(--fg); }
+  #flow .amt { font-size: 12px; fill: var(--cyan); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
+  #flow circle { fill: var(--green); }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-top: 18px; border: 1px solid var(--line); background: var(--line); }
+  .stat { padding: .75rem; background: var(--panel); }
+  .stat .v { color: var(--cyan); font-size: 1rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .stat .k { color: var(--muted); font-size: .8rem; }
+  .actions { display: grid; gap: 10px; margin-top: 18px; }
+  .actions button { width: 100%; min-height: 52px; font-weight: 800; }
+  .actions .share { border-color: var(--cyan); background: var(--cyan); color: #001015; }
+  .actions .share:hover { background: #76d8ff; color: #001015; }
+  .statusbar {
+    min-height: 54px; margin: 0 14px 14px; padding: 10px 16px; border: 1px solid var(--line);
+    display: flex; align-items: center; gap: 16px; color: #c2c9c3; font-size: .78rem;
+  }
+  .statusbar .mode { color: var(--green); white-space: nowrap; }
+  .statusbar .mode::before { content: "■"; margin-right: 9px; }
+  .privacy { margin-left: auto; padding: .45rem .65rem; border: 1px solid #59471c; color: var(--amber); white-space: nowrap; }
+
+  @media (max-width: 980px) {
+    .topbar { grid-template-columns: auto 1fr; gap: 12px 20px; }
+    .payload { grid-column: 1 / -1; }
+    .workspace { grid-template-columns: 1fr; }
+    .settle-panel { position: static; }
+  }
+  @media (max-width: 620px) {
+    body { font-size: 13px; }
+    .app { border: none; }
+    .topbar { padding: 14px; grid-template-columns: 1fr; }
+    .headline { white-space: normal; }
+    .payload { grid-column: auto; gap: 10px; padding: 0 10px; }
+    .payload .local { display: none; }
+    .workspace { padding: 8px; gap: 8px; }
+    .entry-column { gap: 8px; }
+    .panel-body { padding: 14px 10px 16px; }
+    .people-panel .panel-body { min-height: 0; }
+    #memberForm > input, #note { min-width: 100%; }
+    .stats { grid-template-columns: 1fr; }
+    .statusbar { margin: 0 8px 8px; align-items: flex-start; flex-direction: column; }
+    .privacy { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">URLedger <span class="brand-mark" aria-hidden="true"></span></div>
+    <p class="headline">Your ledger is the URL.</p>
+    <div class="payload">
+      <span class="pitch">Pass the link. Settle the group.</span>
+      <span class="local">LOCAL / NO SERVER</span>
+      <span id="payloadSize">0 B</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <div class="entry-column">
+      <section class="panel people-panel">
+        <div class="panel-head">
+          <div class="step"><span class="n">01</span><h2>People</h2></div>
+          <span id="memberCount" class="panel-status">0 people</span>
+        </div>
+        <div class="panel-body">
+          <form id="memberForm" class="row">
+            <input id="memberName" placeholder="Add a name, e.g. Alice" style="flex:1" required>
+            <button class="primary">+ Add person</button>
+          </form>
+          <div id="memberChips" class="chips"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div class="step"><span class="n">02</span><h2>Expenses</h2></div>
+          <span id="expenseCount" class="panel-status">0 expenses</span>
+        </div>
+        <div class="panel-body">
+          <form id="expenseForm">
+            <div class="row">
+              <select id="payer" required aria-label="Paid by"></select>
+              <span>paid</span>
+              <input id="amount" placeholder="0.00" style="width:7.5rem" required aria-label="Amount">
+              <span>for</span>
+            </div>
+            <div id="participantPicks" class="chips"></div>
+            <div class="row">
+              <input id="note" placeholder="Description (optional)" style="flex:1">
+              <button class="primary">Add expense</button>
+            </div>
+          </form>
+          <div id="expenseList"></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel settle-panel">
+      <div class="panel-head">
+        <div class="step"><span class="n">03</span><h2>Settle</h2></div>
+        <span id="settleCount" class="panel-status">waiting</span>
+      </div>
+      <div class="panel-body">
+        <div class="settle-toolbar">
+          <span class="section-label">Balances</span>
+          <div class="seg" aria-label="Settlement view">
+            <button id="viewList" class="icon-text on" type="button" aria-pressed="true">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h11"/></svg>
+              List
+            </button>
+            <button id="viewFlow" class="icon-text" type="button" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 11l10-4M7 13l10 4"/></svg>
+              Graph
+            </button>
+          </div>
+        </div>
+        <div id="balances" class="balances"></div>
+        <div id="transfers"></div>
+        <div id="stats"></div>
+        <div class="actions">
+          <button id="shareBtn" class="share icon-text" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg>
+            <span id="shareLabel">Share link</span>
+          </button>
+          <button id="copyBtn" class="ghost icon-text" type="button" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="12"/><path d="M16 8V4H5v12h3"/></svg>
+            <span id="copyLabel">Copy summary</span>
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span class="mode">LOCAL MODE</span>
+    <span>Everything is stored in the URL hash.</span>
+    <span class="privacy">Keep the URL private.</span>
+  </footer>
+</div>
+
+<script type="module">
+import { computeBalances, settle, parseAmount, formatCents, encodeState, decodeState, formatBytes } from './splitter.mjs';
+
+const empty = () => ({ members: [], expenses: [] });
+const load = () => {
+  const shared = location.hash.startsWith('#s=') && decodeState(location.hash.slice(3));
+  if (shared) return shared;
+  try { return JSON.parse(localStorage.getItem('fairsplit')) || empty(); }
+  catch { return empty(); }
+};
+const state = load();
+const save = () => {
+  const encoded = encodeState(state);
+  localStorage.setItem('fairsplit', JSON.stringify(state));
+  history.replaceState(null, '', '#s=' + encoded);
+  $('payloadSize').textContent = formatBytes(encoded.length);
+};
+const $ = id => document.getElementById(id);
+const esc = s => { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; };
+const money = c => '$' + formatCents(c);
+
+let view = 'list';
+let latest = { transfers: [], total: 0 };
+
+function flowSVG(transfers) {
+  const debtors = [...new Set(transfers.map(t => t.from))];
+  const creditors = [...new Set(transfers.map(t => t.to))];
+  const rowH = 54, pad = 16, W = 620, labelW = 118;
+  const H = Math.max(debtors.length, creditors.length) * rowH + pad * 2;
+  const yOf = (list, name) => pad + (H - pad * 2 - list.length * rowH) / 2 + list.indexOf(name) * rowH + rowH / 2;
+  const maxAmt = Math.max(...transfers.map(t => t.amountCents));
+  const x1 = labelW, x2 = W - labelW;
+  const edges = transfers.map((t, i) => {
+    const ya = yOf(debtors, t.from), yb = yOf(creditors, t.to);
+    const w = 1.5 + 6 * t.amountCents / maxAmt;
+    // stagger labels along the curve so they don't pile up at the midpoint
+    const s = [0.28, 0.5, 0.72, 0.4][i % 4];
+    const u = 1 - s;
+    const lx = u ** 3 * x1 + 3 * u * s * (W / 2) + s ** 3 * x2;
+    const ly = ya + (3 * s * s - 2 * s ** 3) * (yb - ya);
+    return `<path class="edge" stroke-width="${w}" d="M${x1} ${ya} C${W / 2} ${ya}, ${W / 2} ${yb}, ${x2} ${yb}">` +
+      `<title>${esc(t.from)} → ${esc(t.to)}: ${money(t.amountCents)}</title></path>` +
+      `<text class="amt" x="${lx}" y="${ly - 7}" text-anchor="middle">${money(t.amountCents)}</text>`;
+  }).join('');
+  const nodes =
+    debtors.map(n => `<circle cx="${x1}" cy="${yOf(debtors, n)}" r="4.5"/><text x="${x1 - 12}" y="${yOf(debtors, n) + 4}" text-anchor="end">${esc(n)}</text>`).join('') +
+    creditors.map(n => `<circle cx="${x2}" cy="${yOf(creditors, n)}" r="4.5"/><text x="${x2 + 12}" y="${yOf(creditors, n) + 4}">${esc(n)}</text>`).join('');
+  return `<div id="flow"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Settlement flow">${edges}${nodes}</svg></div>`;
+}
+
+function render() {
+  save();
+  $('memberCount').textContent = `${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}`;
+  $('expenseCount').textContent = `${state.expenses.length} ${state.expenses.length === 1 ? 'expense' : 'expenses'}`;
+  $('memberChips').innerHTML = state.members.length === 0
+    ? '<span class="empty">No one yet — add the people splitting costs.</span>'
+    : state.members.map(m =>
+        `<span class="chip">${esc(m)}<button data-del-member="${esc(m)}" title="Remove">×</button></span>`).join('');
+  $('payer').innerHTML = state.members.map(m => `<option>${esc(m)}</option>`).join('');
+  $('participantPicks').innerHTML = state.members.map(m =>
+    `<label class="pick"><input type="checkbox" value="${esc(m)}" checked>${esc(m)}</label>`).join('');
+
+  $('expenseList').innerHTML = state.expenses.length === 0 ? '' :
+    '<table><tr><th>Paid by</th><th>For</th><th class="num">Amount</th><th></th></tr>' +
+    state.expenses.map((e, i) =>
+      `<tr><td><b>${esc(e.payer)}</b>${e.note ? ` <span class="who">· ${esc(e.note)}</span>` : ''}</td>` +
+      `<td class="who">${e.participants.length === state.members.length ? 'everyone' : e.participants.map(esc).join(', ')}</td>` +
+      `<td class="num">${money(e.amountCents)}</td>` +
+      `<td class="num"><button class="del" data-del-expense="${i}" title="Delete">×</button></td></tr>`).join('') +
+    '</table>';
+
+  const bal = computeBalances(state.expenses);
+  for (const m of state.members) bal[m] ??= 0;
+  const transfers = settle(bal);
+  const total = state.expenses.reduce((a, e) => a + e.amountCents, 0);
+  latest = { transfers, total };
+  $('copyBtn').disabled = transfers.length === 0;
+  $('settleCount').textContent = state.expenses.length === 0 ? 'waiting' :
+    transfers.length === 0 ? 'settled' : `${transfers.length} transfer${transfers.length === 1 ? '' : 's'}`;
+
+  if (state.expenses.length === 0) {
+    $('balances').innerHTML = '<span class="empty">Add an expense to see who owes whom.</span>';
+    $('transfers').innerHTML = '';
+    $('stats').innerHTML = '';
+    return;
+  }
+
+  $('balances').innerHTML = Object.entries(bal).sort((a, b) => b[1] - a[1]).map(([name, v]) =>
+    `<span class="bal ${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}"><b>${esc(name)}</b> ` +
+    `${v > 0 ? 'gets back' : v < 0 ? 'owes' : 'is settled'}${v !== 0 ? ' ' + money(Math.abs(v)) : ''}</span>`).join('');
+
+  $('transfers').innerHTML = transfers.length === 0
+    ? '<div class="allclear">All settled — nobody owes anything 🎉</div>'
+    : view === 'flow' ? flowSVG(transfers)
+    : transfers.map(t =>
+        `<div class="transfer"><b>${esc(t.from)}</b><span class="arrow">⟶</span><b>${esc(t.to)}</b>` +
+        `<span class="amt">${money(t.amountCents)}</span></div>`).join('');
+
+  $('stats').innerHTML = `<div class="stats">
+    <div class="stat"><div class="v">${money(total)}</div><div class="k">total spent</div></div>
+    <div class="stat"><div class="v">${state.expenses.length}</div><div class="k">expenses</div></div>
+    <div class="stat"><div class="v">${transfers.length}</div><div class="k">transfers to settle</div></div>
+  </div>`;
+}
+
+// ---- sharing ----
+const today = () => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+function summaryText() {
+  return `URLedger settlement — ${today()}\n` +
+    `Total ${money(latest.total)} · settled in ${latest.transfers.length} transfer${latest.transfers.length > 1 ? 's' : ''}\n\n` +
+    latest.transfers.map(t => `${t.from} → ${t.to}  ${money(t.amountCents)}`).join('\n');
+}
+
+$('copyBtn').onclick = async () => {
+  await navigator.clipboard.writeText(summaryText());
+  $('copyLabel').textContent = 'Copied ✓';
+  setTimeout(() => $('copyLabel').textContent = 'Copy summary', 1400);
+};
+
+$('shareBtn').onclick = async () => {
+  await navigator.clipboard.writeText(location.href);
+  $('shareLabel').textContent = 'Link copied ✓';
+  setTimeout(() => $('shareLabel').textContent = 'Share link', 1400);
+};
+
+// ---- events ----
+$('viewList').onclick = () => {
+  view = 'list'; $('viewList').classList.add('on'); $('viewFlow').classList.remove('on');
+  $('viewList').setAttribute('aria-pressed', 'true'); $('viewFlow').setAttribute('aria-pressed', 'false'); render();
+};
+$('viewFlow').onclick = () => {
+  view = 'flow'; $('viewFlow').classList.add('on'); $('viewList').classList.remove('on');
+  $('viewFlow').setAttribute('aria-pressed', 'true'); $('viewList').setAttribute('aria-pressed', 'false'); render();
+};
+
+$('memberForm').onsubmit = ev => {
+  ev.preventDefault();
+  const name = $('memberName').value.trim();
+  if (name && !state.members.includes(name)) { state.members.push(name); render(); }
+  $('memberName').value = '';
+  $('memberName').focus();
+};
+
+$('expenseForm').onsubmit = ev => {
+  ev.preventDefault();
+  const amountCents = parseAmount($('amount').value);
+  const participants = [...document.querySelectorAll('#participantPicks input:checked')].map(i => i.value);
+  if (amountCents === null) return alert('Enter a valid amount, e.g. 128.50');
+  if (participants.length === 0) return alert('Pick at least one participant');
+  state.expenses.push({ payer: $('payer').value, amountCents, participants, note: $('note').value.trim() });
+  $('amount').value = ''; $('note').value = '';
+  render();
+};
+
+document.body.onclick = ev => {
+  const m = ev.target.dataset.delMember, e = ev.target.dataset.delExpense;
+  if (m !== undefined) {
+    if (state.expenses.some(x => x.payer === m || x.participants.includes(m)))
+      return alert('This person has expenses — delete those first.');
+    state.members = state.members.filter(x => x !== m); render();
+  }
+  if (e !== undefined) { state.expenses.splice(Number(e), 1); render(); }
+};
+
+render();
+</script>
+</body>
+</html>
