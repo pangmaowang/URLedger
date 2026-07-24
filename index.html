@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>URLedger — your ledger is the URL</title>
+<meta name="description" content="Split group expenses and settle n people in at most n−1 transfers. No accounts, no server — the whole ledger lives in the URL. Share the link, that's it.">
+<meta property="og:title" content="URLedger — your ledger is the URL">
+<meta property="og:description" content="Split group expenses and settle in a handful of transfers. No accounts, no server — the whole ledger lives in the link you share.">
+<meta property="og:type" content="website">
+<link rel="canonical" href="https://pangmaowang.github.io/URLedger/">
+<meta property="og:url" content="https://pangmaowang.github.io/URLedger/">
+<!-- TODO og:image: screenshot a settled ledger, save as og.png here, then:
+<meta property="og:image" content="https://pangmaowang.github.io/URLedger/og.png">
+-->
 <style>
   :root {
     color-scheme: dark;
@@ -173,6 +182,12 @@
   .statusbar .mode::before { content: "■"; margin-right: 9px; }
   .privacy { margin-left: auto; padding: .45rem .65rem; border: 1px solid #59471c; color: var(--amber); white-space: nowrap; }
 
+  .about { max-width: 680px; margin: 3rem auto 0; padding: 0 1.25rem 2rem; font-size: .88rem; color: color-mix(in srgb, currentColor 62%, transparent); }
+  .about h2 { font-size: .95rem; margin: 1.6rem 0 .5rem; color: color-mix(in srgb, currentColor 85%, transparent); }
+  .about p { margin: .4rem 0; line-height: 1.65; }
+  .about details { margin: .5rem 0; }
+  .about summary { cursor: pointer; }
+
   @media (max-width: 980px) {
     .topbar { grid-template-columns: auto 1fr; gap: 12px 20px; }
     .payload { grid-column: 1 / -1; }
@@ -285,6 +300,28 @@
     </section>
   </main>
 
+  <section class="about" aria-label="About URLedger">
+    <h2>What is URLedger?</h2>
+    <p>URLedger is a free expense splitter for groups — trips, dinners, roommates — with no accounts, no app, and no server. Add who paid for what, and it computes a short settlement plan — at most n−1 transfers for n people. The entire ledger is compressed into the link itself: share the URL in your group chat and anyone can open it instantly.</p>
+    <h2>FAQ</h2>
+    <details>
+      <summary>How is this different from Splitwise or other bill-splitting apps?</summary>
+      <p>No sign-up, no daily entry limits, no ads, and nobody has to install anything. A Splitwise alternative that works from a single link — the URL is the database.</p>
+    </details>
+    <details>
+      <summary>Where is my data stored?</summary>
+      <p>Only in the link and in your own browser. Nothing is ever sent to a server, because there is no server. Anyone you give the link to can see the ledger, so share it only with your group.</p>
+    </details>
+    <details>
+      <summary>How does the settlement work?</summary>
+      <p>URLedger nets out everyone's balance, then greedily matches the largest debtor with the largest creditor — a group of n people always settles in at most n−1 payments, with circular debts cancelled automatically.</p>
+    </details>
+    <details>
+      <summary>Can several people add expenses?</summary>
+      <p>Yes, relay-style: anyone who opens the link can add expenses and share the updated link back. There is no real-time sync — that would need a server, and not needing one is the point.</p>
+    </details>
+  </section>
+
   <footer class="statusbar">
     <span class="mode">LOCAL MODE</span>
     <span>Everything is stored in the URL hash.</span>
@@ -293,21 +330,29 @@
 </div>
 
 <script type="module">
-import { computeBalances, settle, parseAmount, formatCents, encodeState, decodeState, formatBytes } from './splitter.mjs';
+import { computeBalances, settle, parseAmount, formatCents, encodeState, decodeState, formatBytes } from './splitter.js?v=3';
 
 const empty = () => ({ members: [], expenses: [] });
+const sharedState = location.hash.startsWith('#s=') ? await decodeState(location.hash.slice(3)) : null;
 const load = () => {
-  const shared = location.hash.startsWith('#s=') && decodeState(location.hash.slice(3));
-  if (shared) return shared;
   try { return JSON.parse(localStorage.getItem('fairsplit')) || empty(); }
   catch { return empty(); }
 };
-const state = load();
+const state = sharedState || load();
+// Opening someone's shared link must not clobber your own saved ledger — persist only once you edit.
+let persist = !sharedState;
+const touch = () => { persist = true; render(); };
+// Async encodes can finish out of order — only the latest one may write the URL.
+let saveSeq = 0;
+let hashReady = Promise.resolve();
 const save = () => {
-  const encoded = encodeState(state);
-  localStorage.setItem('fairsplit', JSON.stringify(state));
-  history.replaceState(null, '', '#s=' + encoded);
-  $('payloadSize').textContent = formatBytes(encoded.length);
+  if (persist) localStorage.setItem('fairsplit', JSON.stringify(state));
+  const seq = ++saveSeq;
+  hashReady = encodeState(state).then(encoded => {
+    if (seq !== saveSeq) return;
+    history.replaceState(null, '', '#s=' + encoded);
+    $('payloadSize').textContent = formatBytes(encoded.length);
+  });
 };
 const $ = id => document.getElementById(id);
 const esc = s => { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; };
@@ -413,6 +458,7 @@ $('copyBtn').onclick = async () => {
 };
 
 $('shareBtn').onclick = async () => {
+  await hashReady; // don't copy a stale snapshot mid-encode
   await navigator.clipboard.writeText(location.href);
   $('shareLabel').textContent = 'Link copied ✓';
   setTimeout(() => $('shareLabel').textContent = 'Share link', 1400);
@@ -431,7 +477,7 @@ $('viewFlow').onclick = () => {
 $('memberForm').onsubmit = ev => {
   ev.preventDefault();
   const name = $('memberName').value.trim();
-  if (name && !state.members.includes(name)) { state.members.push(name); render(); }
+  if (name && !state.members.includes(name)) { state.members.push(name); touch(); }
   $('memberName').value = '';
   $('memberName').focus();
 };
@@ -444,7 +490,7 @@ $('expenseForm').onsubmit = ev => {
   if (participants.length === 0) return alert('Pick at least one participant');
   state.expenses.push({ payer: $('payer').value, amountCents, participants, note: $('note').value.trim() });
   $('amount').value = ''; $('note').value = '';
-  render();
+  touch();
 };
 
 document.body.onclick = ev => {
@@ -452,9 +498,9 @@ document.body.onclick = ev => {
   if (m !== undefined) {
     if (state.expenses.some(x => x.payer === m || x.participants.includes(m)))
       return alert('This person has expenses — delete those first.');
-    state.members = state.members.filter(x => x !== m); render();
+    state.members = state.members.filter(x => x !== m); touch();
   }
-  if (e !== undefined) { state.expenses.splice(Number(e), 1); render(); }
+  if (e !== undefined) { state.expenses.splice(Number(e), 1); touch(); }
 };
 
 render();

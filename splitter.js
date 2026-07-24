@@ -55,17 +55,41 @@ export function formatBytes(bytes) {
   return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-export function encodeState(state) {
-  const bytes = new TextEncoder().encode(JSON.stringify(state));
+const toBase64url = bytes => {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+};
+
+const fromBase64url = encoded => {
+  const binary = atob(encoded.replaceAll('-', '+').replaceAll('_', '/'));
+  return Uint8Array.from(binary, c => c.charCodeAt(0));
+};
+
+const pipe = (bytes, stream) =>
+  new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer();
+
+export async function encodeState(state) {
+  const bytes = new TextEncoder().encode(JSON.stringify(state));
+  try {
+    const deflated = await pipe(bytes, new CompressionStream('deflate-raw'));
+    return toBase64url(new Uint8Array(deflated));
+  } catch {
+    // ponytail: pre-16.4 Safari / old WebViews lack CompressionStream — ship the legacy uncompressed format
+    return toBase64url(bytes);
+  }
 }
 
-export function decodeState(encoded) {
+export async function decodeState(encoded) {
+  let json;
   try {
-    const binary = atob(encoded.replaceAll('-', '+').replaceAll('_', '/'));
-    const json = new TextDecoder().decode(Uint8Array.from(binary, c => c.charCodeAt(0)));
+    const bytes = fromBase64url(encoded);
+    try {
+      json = new TextDecoder().decode(await pipe(bytes, new DecompressionStream('deflate-raw')));
+    } catch {
+      // legacy links: plain JSON, no compression
+      json = new TextDecoder().decode(bytes);
+    }
     const state = JSON.parse(json);
     const names = state?.members;
     const valid = Array.isArray(names) && names.every(n => typeof n === 'string') &&

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeBalances, settle, parseAmount, formatCents, encodeState, decodeState, formatBytes } from './splitter.mjs';
+import { computeBalances, settle, parseAmount, formatCents, encodeState, decodeState, formatBytes } from './splitter.js';
 
 // ---- computeBalances ----
 
@@ -135,21 +135,44 @@ test('formatCents renders two decimals', () => {
 
 // ---- URL state ----
 
-test('URL state round-trips a complete ledger, including Unicode', () => {
+test('URL state round-trips a complete ledger, including Unicode', async () => {
   const state = {
     members: ['小王', 'Zoë'],
     expenses: [{ payer: '小王', amountCents: 12850, participants: ['小王', 'Zoë'], note: '晚餐 🍜' }],
   };
-  assert.deepEqual(decodeState(encodeState(state)), state);
+  assert.deepEqual(await decodeState(await encodeState(state)), state);
 });
 
-test('URL state uses hash-safe base64', () => {
-  assert.match(encodeState({ members: [], expenses: [] }), /^[A-Za-z0-9_-]+$/);
+test('URL state uses hash-safe base64', async () => {
+  assert.match(await encodeState({ members: [], expenses: [] }), /^[A-Za-z0-9_-]+$/);
 });
 
-test('malformed or invalid URL state is rejected', () => {
-  assert.equal(decodeState('not-base64!'), null);
-  assert.equal(decodeState(encodeState({ members: ['A'], expenses: [{ payer: 'A' }] })), null);
+test('malformed or invalid URL state is rejected', async () => {
+  assert.equal(await decodeState('not-base64!'), null);
+  assert.equal(await decodeState(await encodeState({ members: ['A'], expenses: [{ payer: 'A' }] })), null);
+});
+
+test('legacy uncompressed links still decode', async () => {
+  const state = { members: ['Alice'], expenses: [] };
+  // the old format: plain JSON → base64url, no compression
+  const legacy = Buffer.from(JSON.stringify(state), 'utf8').toString('base64url');
+  assert.deepEqual(await decodeState(legacy), state);
+});
+
+test('compression shrinks a realistic trip ledger by at least half', async () => {
+  const members = ['Alice', 'Bob', 'Carol', 'Dave', 'Eve', 'Frank', 'Grace', 'Heidi'];
+  const expenses = Array.from({ length: 30 }, (_, i) => ({
+    payer: members[i % members.length],
+    amountCents: 1000 + i * 137,
+    participants: members,
+    note: `Dinner at restaurant number ${i}`,
+  }));
+  const state = { members, expenses };
+  const compressed = await encodeState(state);
+  const legacy = Buffer.from(JSON.stringify(state), 'utf8').toString('base64url');
+  assert.ok(compressed.length < legacy.length * 0.5,
+    `compressed ${compressed.length} vs legacy ${legacy.length}`);
+  assert.deepEqual(await decodeState(compressed), state);
 });
 
 test('payload size stays readable as the URL grows', () => {

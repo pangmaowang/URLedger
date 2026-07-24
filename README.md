@@ -99,17 +99,22 @@ selected the design, made the feature tradeoffs, and reviewed each iteration.
 
 ## How the URL becomes the database
 
-URLedger serializes the complete state as JSON, encodes the UTF-8 bytes with
-URL-safe Base64, and places the result after `#s=`:
+URLedger serializes the complete state as JSON, compresses the UTF-8 bytes with
+the browser's native `CompressionStream` (deflate), encodes the result as
+URL-safe Base64, and places it after `#s=`:
 
 ```text
 members + expenses
-        ↓ JSON → UTF-8 → Base64URL
-https://example.com/#s=eyJtZW1iZXJzIjpbLi4u
+        ↓ JSON → UTF-8 → deflate → Base64URL
+https://example.com/#s=q1bKTc1NSi0qVrKKjtVRSq0oSM0rTgXzagE
 ```
 
-Opening the link reverses the process and reconstructs the editable ledger.
-The app performs all balance and settlement calculations in the browser.
+Ledger JSON repeats the same names and keys, which deflate compresses well: a
+realistic 8-person, 30-expense trip drops from ~6,200 characters to about 535.
+Opening the link reverses the process — decompress, then decode — and
+reconstructs the editable ledger. Decoding falls back to plain Base64 JSON, so
+links made before compression still open. The app performs all balance and
+settlement calculations in the browser.
 
 ### Money and settlement logic
 
@@ -141,18 +146,18 @@ Open [http://localhost:8642](http://localhost:8642).
 node --test
 ```
 
-The 17 tests cover cent-exact splitting, balance conservation, settlement,
-amount parsing and formatting, malformed input, Unicode state round trips, and
-URL payload growth. The suite includes a 12-person, 15-expense trip scenario.
+The 19 tests cover cent-exact splitting, balance conservation, settlement,
+amount parsing and formatting, malformed input, Unicode state round trips,
+compression round trips, and URL payload growth. The suite includes a
+12-person trip scenario.
 
 ## Project structure
 
 ```text
 index.html       Single-page interface and local state flow
-splitter.mjs     Money math, settlement, and URL codec
+splitter.js      Money math, settlement, and URL codec
 test.mjs         Node test suite
 gallery/         Product screenshots
-video/           Demo video assets and rendering scripts
 ```
 
 The app is about 700 lines of HTML, CSS, and JavaScript with zero production
