@@ -103,6 +103,7 @@
   label.pick input { display: none; }
 
   .empty { color: var(--muted); font-size: .92rem; }
+  .linklike { min-height: 0; border: none; background: none; padding: 0; color: var(--cyan); cursor: pointer; text-decoration: underline; font: inherit; }
   #memberChips { margin-top: 14px; }
   #expenseForm { padding: 14px; border: 1px dashed var(--line); background: #050807; }
   #participantPicks { margin: .75rem 0; }
@@ -392,7 +393,7 @@ function render() {
   $('memberCount').textContent = `${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}`;
   $('expenseCount').textContent = `${state.expenses.length} ${state.expenses.length === 1 ? 'expense' : 'expenses'}`;
   $('memberChips').innerHTML = state.members.length === 0
-    ? '<span class="empty">No one yet — add the people splitting costs.</span>'
+    ? '<span class="empty">No one yet — add the people splitting costs, or <button type="button" class="linklike" data-load-demo>load a sample trip</button>.</span>'
     : state.members.map(m =>
         `<span class="chip">${esc(m)}<button data-del-member="${esc(m)}" title="Remove">×</button></span>`).join('');
   $('payer').innerHTML = state.members.map(m => `<option>${esc(m)}</option>`).join('');
@@ -494,6 +495,17 @@ $('expenseForm').onsubmit = ev => {
 };
 
 document.body.onclick = ev => {
+  if (ev.target.dataset.loadDemo !== undefined) {
+    state.members = ['Alice', 'Ben', 'Chris', 'Dana'];
+    state.expenses = [
+      { payer: 'Alice', amountCents: 18400, participants: ['Alice', 'Ben', 'Chris', 'Dana'], note: 'Korean BBQ' },
+      { payer: 'Ben', amountCents: 3200, participants: ['Alice', 'Ben', 'Chris', 'Dana'], note: 'Taxi to Hongdae' },
+      { payer: 'Chris', amountCents: 42000, participants: ['Alice', 'Ben', 'Chris', 'Dana'], note: 'Airbnb night 1' },
+      { payer: 'Dana', amountCents: 5600, participants: ['Ben', 'Chris', 'Dana'], note: 'Noraebang' }
+    ];
+    touch();
+    return;
+  }
   const m = ev.target.dataset.delMember, e = ev.target.dataset.delExpense;
   if (m !== undefined) {
     if (state.expenses.some(x => x.payer === m || x.participants.includes(m)))
